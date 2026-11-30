@@ -6,11 +6,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 class Settings(BaseSettings):
     app_name: str = "AI Job Agent"
-    app_env: str = "development"
+    # Deployment mode. The shared development key, the interactive API docs and
+    # permissive CORS are only available when this is explicitly "development".
+    # Anything else is treated as a deployed environment, so the safe default
+    # is not "development".
+    app_env: str = "production"
     debug: bool = False
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     frontend_url: str = "http://localhost:3000"
+    # In-process throttling for expensive endpoints (AI parsing, ranking,
+    # workflow runs). Disable only for local load experiments.
+    rate_limit_enabled: bool = True
 
     database_url: str
     dev_job_write_key: str
@@ -50,16 +57,31 @@ class Settings(BaseSettings):
     groq_max_completion_tokens: int = 8000
 
     @property
-    def cors_origins(self) -> list[str]:
-        """Origins allowed to call this API from a browser."""
+    def is_development(self) -> bool:
+        """True only in an explicitly declared development environment."""
 
-        origins = [
-            self.frontend_url.rstrip("/"),
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ]
+        return self.app_env.strip().lower() == "development"
+
+    @property
+    def cors_origins(self) -> list[str]:
+        """Origins allowed to call this API from a browser.
+
+        The local Vite ports are development conveniences and must never be
+        accepted by a deployed API: keeping them would let any page served from
+        a developer machine call the production endpoint with a browser-held
+        token.
+        """
+
+        origins = [self.frontend_url.rstrip("/")]
+
+        if self.is_development:
+            origins += [
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+            ]
+
         seen: list[str] = []
         for origin in origins:
             if origin and origin not in seen:

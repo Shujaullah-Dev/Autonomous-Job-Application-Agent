@@ -4,6 +4,7 @@ from typing import Annotated
 
 from app.core.auth import require_private_access
 from app.core.config import settings
+from app.core.rate_limit import throttle
 from app.db.session import get_db
 from app.models.job import Job
 from app.schemas.job import (
@@ -96,8 +97,10 @@ def list_jobs(
     limit: Annotated[
         int, Query(ge=1, le=100)
     ] = 20,
+    # A public list has no reason to page arbitrarily deep: every extra page
+    # is a full ordered scan of the job table.
     offset: Annotated[
-        int, Query(ge=0)
+        int, Query(ge=0, le=10_000)
     ] = 0,
 ) -> JobListResponse:
     if minimum_salary is not None and not salary_currency:
@@ -144,7 +147,17 @@ def job_refresh_status() -> JobRefreshStatus:
     "/refresh",
     response_model=JobRefreshStartResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_private_access)],
+    dependencies=[
+        Depends(require_private_access),
+        # Each run fetches every job source; keep one client from looping it.
+        Depends(
+            throttle(
+                "job_refresh",
+                max_requests=10,
+                window_seconds=600,
+            )
+        ),
+    ],
 )
 def trigger_job_refresh(
     max_per_source: Annotated[
@@ -166,7 +179,11 @@ def trigger_job_refresh(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "reason": reason,
-                "status": status_payload,
+                # The raw run record holds datetimes that a JSON response
+                # cannot encode, which turned this conflict into a 500.
+                "status": JobRefreshStatus(**status_payload).model_dump(
+                    mode="json"
+                ),
             },
         )
 

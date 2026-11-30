@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 from app.core.auth import require_candidate_owner, require_private_access
+from app.core.rate_limit import throttle
 from app.schemas.job_workflow import (
     WorkflowResponse,
     WorkflowReviewRequest,
@@ -128,6 +129,16 @@ def workflow_response(
     "/{candidate_id}/workflows",
     response_model=WorkflowResponse,
     status_code=status.HTTP_201_CREATED,
+    # A workflow run ranks the whole job pool and holds a graph thread.
+    dependencies=[
+        Depends(
+            throttle(
+                "workflow_start",
+                max_requests=30,
+                window_seconds=60,
+            )
+        )
+    ],
 )
 def start_workflow(
     candidate_id: uuid.UUID,

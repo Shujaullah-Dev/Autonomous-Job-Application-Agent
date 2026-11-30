@@ -1,0 +1,6 @@
+# Local development, test and lint tooling.
+# The runtime image installs requirements.txt only.
+-r requirements.txt
+
+pytest==9.1.1
+ruff==0.16.10

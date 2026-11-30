@@ -66,11 +66,67 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop_scheduler()
 
 
+# Tracebacks are useful while developing and are an information leak in a
+# deployment, so DEBUG is only honoured in an explicit development mode.
 app = FastAPI(
     title=settings.app_name,
-    debug=settings.debug,
+    debug=settings.debug and settings.is_development,
     lifespan=lifespan,
+    # The interactive schema is a development aid. A deployed API should not
+    # advertise every route and payload shape.
+    docs_url="/docs" if settings.is_development else None,
+    redoc_url="/redoc" if settings.is_development else None,
+    openapi_url="/openapi.json" if settings.is_development else None,
 )
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+}
+
+# JSON API responses never load another resource. The interactive docs need
+# their own assets, so they are exempt below.
+API_CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+    "form-action 'none'"
+)
+
+DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    """Add browser hardening headers and keep private responses uncached."""
+
+    response = await call_next(request)
+
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+
+    if not request.url.path.startswith(DOCS_PATHS):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            API_CONTENT_SECURITY_POLICY,
+        )
+
+    if (
+        request.headers.get("authorization")
+        or request.url.path.startswith("/api/v1/candidates")
+    ):
+        # Candidate data is per-account and must not sit in a shared cache.
+        response.headers["Cache-Control"] = "no-store"
+
+    if not settings.is_development and request.url.scheme == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,

@@ -3,6 +3,7 @@ import uuid
 from typing import Annotated
 
 from app.core.auth import require_candidate_owner
+from app.core.rate_limit import throttle
 from app.db.session import get_db
 from app.models.candidate import CandidateProfile
 from app.schemas.resume_analysis import (
@@ -41,7 +42,19 @@ router = APIRouter(
         404: {"description": "Candidate not found"},
         413: {"description": "Resume too large"},
         422: {"description": "Invalid or unreadable resume"},
+        429: {"description": "Too many resume analyses"},
     },
+    # Each analysis can call an external AI provider, so one client cannot
+    # loop over uploads.
+    dependencies=[
+        Depends(
+            throttle(
+                "resume_preview",
+                max_requests=20,
+                window_seconds=300,
+            )
+        )
+    ],
 )
 async def preview_resume_analysis(
     candidate_id: uuid.UUID,

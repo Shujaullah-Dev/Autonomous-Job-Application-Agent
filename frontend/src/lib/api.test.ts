@@ -18,7 +18,7 @@ describe('API boundaries', () => {
       api('/api/v1/candidates/a/skills/b', { method: 'DELETE' }),
     ).resolves.toBeUndefined()
   })
-  it.each([401, 403, 404, 409, 422, 429, 503])(
+  it.each([401, 403, 404, 409, 413, 422, 429, 500, 503])(
     'redacts server error bodies for %s',
     async (status) => {
       vi.stubGlobal(
@@ -39,6 +39,9 @@ describe('API boundaries', () => {
   it('reports network failures safely', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('secret internal detail')))
     await expect(api('/health')).rejects.toThrow('Cannot reach')
+  })
+  it('explains an oversized upload instead of a generic failure', () => {
+    expect(errorMessage(413)).toContain('too large')
   })
 })
 describe('external destinations and resume input', () => {
