@@ -122,8 +122,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' | 'forgot-password
         </p>
         {!supabase && mode !== 'callback' && (
           <Alert kind="error">
-            Supabase is not configured. Add the project URL and publishable key to
-            frontend/.env.local, then restart Vite.
+            Supabase is not configured in this build. The project URL and publishable key are
+            compiled in: set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in
+            frontend/.env for local Vite, or in the repository .env before rebuilding the web
+            image for Docker.
           </Alert>
         )}
         {error && <Alert kind="error">{error}</Alert>}
