@@ -33,7 +33,9 @@ docker-data
 *.sqlite
 *.sqlite3
 
-# Frontend/build outputs.
+# Frontend/build outputs. The frontend has its own build context and
+# .dockerignore for the web image.
+frontend
 node_modules
 .next
 dist

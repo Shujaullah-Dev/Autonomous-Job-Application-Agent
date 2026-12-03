@@ -744,6 +744,9 @@ export async function previewResume(candidateId: string, file: File): Promise<Re
   return api<ResumePreview>(`${candidatePath(candidateId)}/resume/preview`, {
     method: 'POST',
     body: form,
+    // The API allows its AI provider up to 30 seconds per resume, so the
+    // default 15-second budget would cancel a slow but successful analysis.
+    signal: AbortSignal.timeout(60000),
   })
 }
 

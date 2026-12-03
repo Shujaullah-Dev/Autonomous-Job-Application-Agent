@@ -1,26 +1,54 @@
+name: ai-job-agent
+
+# Full stack: the FastAPI API and an nginx container that serves the built SPA
+# and proxies /api to the API on the same origin.
+#
+# Configuration comes from .env (see .env.example). The CONTAINER_* variables
+# intentionally override the local .env values, so a checkout whose .env says
+# APP_ENV=development does not silently deploy the development gate.
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
 
-    image: ai-job-agent:day22
+    image: ai-job-agent:local
 
-    # Use your existing Supabase/Groq settings at runtime.
     env_file:
       - .env
 
     environment:
-      APP_ENV: development
-      DEBUG: "false"
+      # Deployed-style defaults. Set CONTAINER_APP_ENV=development to enable the
+      # shared development key and permissive CORS for a local container test.
+      APP_ENV: ${CONTAINER_APP_ENV:-production}
+      DEBUG: ${CONTAINER_DEBUG:-false}
       CONTAINERIZED: "1"
+      # Browser origin that may call the API directly (nginx serves the SPA).
+      FRONTEND_URL: ${CONTAINER_FRONTEND_URL:-http://127.0.0.1:8080}
       HOME: /home/app
       HF_HOME: /home/app/.cache/huggingface
+      SENTENCE_TRANSFORMERS_HOME: /home/app/.cache/sentence-transformers
+      TORCH_HOME: /home/app/.cache/torch
       PYTHONUNBUFFERED: "1"
 
-    # Restrict host access to this laptop.
+    # Restrict host access to this machine.
     ports:
       - "127.0.0.1:${HOST_API_PORT:-8000}:8000"
+
+    # Compose-level readiness check: the API is only healthy when its database
+    # answers. The image's own healthcheck stays a liveness check.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/db', timeout=3).read()",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
 
     # Container hardening.
     user: "10001:10001"
@@ -49,6 +77,79 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Same origin: the SPA calls /api/... and nginx forwards it.
+        VITE_API_BASE_URL: /
+        # Public Supabase values, baked in at build time (never a secret).
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+
+    image: ai-job-agent-web:local
+
+    depends_on:
+      api:
+        condition: service_started
+
+    ports:
+      - "127.0.0.1:${HOST_WEB_PORT:-8080}:8080"
+
+    init: true
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,nosuid,size=16m
+      - /var/cache/nginx:rw,size=32m
+      - /var/run:rw,size=4m
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    pids_limit: 64
+
+    restart: unless-stopped
+    stop_grace_period: 10s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot schema migration. Run it explicitly:
+  #   docker compose run --rm migrate
+  # It is behind a profile so `docker compose up` never changes the schema.
+  migrate:
+    profiles: ["tools"]
+    image: ai-job-agent:local
+
+    env_file:
+      - .env
+
+    user: "10001:10001"
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,nosuid,size=16m
+
+    working_dir: /app
+
+    entrypoint: ["alembic"]
+
+    command: ["upgrade", "head"]
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
 
 volumes:
   huggingface_cache:

@@ -1,6 +1,7 @@
 import uuid
 
 from app.core.auth import optional_user, require_candidate_owner, require_user
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.candidate import CandidateProfile
 from app.schemas.candidate import (
@@ -27,6 +28,17 @@ def create_candidate(
     user=Depends(optional_user),  # noqa: B008
 ) -> CandidateProfile:
     values = payload.model_dump()
+
+    if user is None:
+        # Profile creation is a write. Outside an explicit development setup it
+        # needs a verified account; otherwise anyone could create records and
+        # squat another person's email address.
+        if not settings.is_development:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sign in to continue",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     if user is not None:
         # A verified account owns exactly one profile, and only its own.

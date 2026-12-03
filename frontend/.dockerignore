@@ -1,0 +1,21 @@
+# Build inputs the image must not contain.
+.env
+.env.*
+!.env.example
+
+# Local installs, builds and test output.
+node_modules
+dist
+coverage
+test-results
+playwright-report
+*.tsbuildinfo
+
+# Version control and editor files.
+.git
+.gitignore
+.vscode
+.idea
+
+# Test/typecheck sources stay: tsc includes e2e/ and playwright.config.ts.
+README.md

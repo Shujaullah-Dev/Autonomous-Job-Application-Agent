@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from app.api.routes.job_matches import require_matching_profile
 from app.core.auth import require_candidate_owner, require_private_access
+from app.core.rate_limit import throttle
 from app.db.session import get_db
 from app.models.candidate import CandidateProfile
 from app.schemas.job import WorkMode
@@ -83,6 +84,16 @@ def query_vector_for(document: str) -> list[float] | None:
 @router.get(
     "/{candidate_id}/recommendations",
     response_model=RecommendationResponse,
+    # Ranking scores the whole active-job pool on every request.
+    dependencies=[
+        Depends(
+            throttle(
+                "recommendations",
+                max_requests=60,
+                window_seconds=60,
+            )
+        )
+    ],
 )
 def get_candidate_recommendations(
     candidate_id: uuid.UUID,

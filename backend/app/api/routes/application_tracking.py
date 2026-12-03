@@ -245,7 +245,7 @@ def list_candidate_applications(
         int, Query(ge=1, le=100)
     ] = 20,
     offset: Annotated[
-        int, Query(ge=0)
+        int, Query(ge=0, le=10_000)
     ] = 0,
 ) -> ApplicationListResponse:
     try:
