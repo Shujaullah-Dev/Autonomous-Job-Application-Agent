@@ -17,8 +17,10 @@ export const errorMessage = (status: number) =>
     403: 'You do not have access to this record.',
     404: 'This record is no longer available.',
     409: 'This record changed. Reload it before trying again.',
+    413: 'That file is too large. Choose a smaller resume.',
     422: 'Some fields need attention. Check your entries.',
     429: 'Too many requests. Wait a moment and try again.',
+    500: 'The server could not complete this request. Try again later.',
     503: 'The service is unavailable. Try again later.',
   })[status] ?? 'The request failed. Try again later.'
 

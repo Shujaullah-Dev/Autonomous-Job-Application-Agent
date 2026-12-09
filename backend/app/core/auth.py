@@ -10,6 +10,7 @@ ownership, and it cannot be used outside ``APP_ENV=development``.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import time
 import uuid
@@ -27,10 +28,16 @@ from app.db.session import get_db
 from app.models.candidate import CandidateProfile
 
 JWKS_CACHE_SECONDS = 600.0
+# A short extra window that keeps a cached key set usable while the identity
+# provider is unreachable. Long enough to ride out a brief outage, short
+# enough that a revoked key stops working promptly.
+JWKS_STALE_MAX_SECONDS = 900.0
 JWKS_TIMEOUT_SECONDS = 5.0
 ALLOWED_JWKS_ALGORITHMS = ("RS256", "RS384", "RS512", "ES256", "ES384", "EdDSA")
 
 _jwks_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -64,6 +71,18 @@ def _load_jwks(url: str, *, refresh: bool = False) -> list[dict[str, Any]]:
         response.raise_for_status()
         payload = response.json()
     except (httpx.HTTPError, ValueError):
+        # A provider outage must not sign out every user whose key set was
+        # already fetched. Serve the last good keys for a bounded time instead
+        # of failing every request with 503.
+        if cached is not None and now - cached[0] < JWKS_STALE_MAX_SECONDS:
+            logger.warning(
+                "JWKS refresh failed for %s; serving cached signing keys "
+                "(age %.0fs)",
+                url,
+                now - cached[0],
+            )
+            return cached[1]
+
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="User identity verification is temporarily unavailable",
@@ -223,7 +242,7 @@ def require_private_access(
     if user is not None:
         return user
 
-    if settings.app_env.lower() != "development":
+    if not settings.is_development:
         raise _unauthorized("Sign in to continue")
 
     if not settings.dev_job_write_key:
@@ -255,7 +274,7 @@ def require_candidate_owner(
     """
 
     if user is None:
-        if settings.app_env.lower() != "development":
+        if not settings.is_development:
             raise _unauthorized("Sign in to continue")
         return None
 

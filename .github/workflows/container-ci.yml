@@ -39,6 +39,7 @@ jobs:
             'APPLICATION_DRAFTS_AI_ENABLED=false' \
             'LANGSMITH_TRACING=false' \
             'HOST_API_PORT=8000' \
+            'CONTAINER_APP_ENV=development' \
             > .env
 
       - name: Validate Docker Compose
@@ -55,7 +56,7 @@ jobs:
           push: false
 
           # Must match image: in existing compose.yaml.
-          tags: ai-job-agent:day22
+          tags: ai-job-agent:local
 
           cache-from: type=gha
           cache-to: type=gha,mode=min
